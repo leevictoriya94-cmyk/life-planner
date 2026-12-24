@@ -26,6 +26,9 @@ r('</style>','''#setb{position:relative}#setb.due::after{content:"";position:abs
 .freeimg.drawn .f1{width:46%;left:27%;top:22%}.freeimg.drawn .f2{width:24%;left:6%;top:6%}.freeimg.drawn .f3{width:20%;right:7%;bottom:8%}
 .freeimg.drawn .s1{width:12%;right:14%;top:12%}.freeimg.drawn .s2{width:9%;left:12%;bottom:14%}
 .ddrop{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.frl{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:8px}
+.frl figure{margin:0;position:relative;aspect-ratio:3/4;border-radius:10px;background:center/cover no-repeat var(--soft)}
+.frl button{position:absolute;top:3px;right:3px;width:28px;height:28px;border-radius:50%;background:#fffd;color:var(--warn);font-weight:800;display:grid;place-items:center}
 </style>''')
 r('<button class="ib" data-act="settings" aria-label="Настройки">','<button class="ib" id="setb" data-act="settings" aria-label="Настройки">')
 # blob urls
@@ -33,10 +36,11 @@ r("const bu=id=>'/_blob/'+encodeURIComponent(id).replace(/['()]/g,c=>'%'+c.charC
 # free-day picture
 if MODE=='drawn':
     i=s.index('<div class="freeimg" role="img"');j=s.index('</div>',i)+6
-    s=s[:i]+'''<div class="freeimg drawn" role="img" aria-label="Свободный день">${FLW('#f2d062','f1')}${FLW('#fff','f2')}${FLW('#b8a6ea','f3')}${SPK('s1')}${SPK('s2')}</div>'''+s[j:]
+    s=s[:i]+'''${freeHtml(ds)}'''+s[j:]
 # settings: replace transfer + sync blocks with "Мои данные"
 i=s.index(' <div class="f">Перенос из старого планнера');j=s.index('</div></div>`);',i)
-s=s[:i]+''' <div class="f">Мои данные<p class="hint" id="dinfo">${dataInfo()}</p>
+s=s[:i]+''' <div class="f">Картинки свободного дня<p class="hint">Добавьте до 10 своих картинок: в дни без дел они будут сменяться по очереди. Хранятся только на этом устройстве.</p><div class="frl" id="frl">${freeList()}</div>${freeIds().length<10?'<div class="ddrop"><label class="btn">Добавить картинки<input type="file" id="freein" accept="image/*" multiple hidden></label></div>':''}</div>
+ <div class="f">Мои данные<p class="hint" id="dinfo">${dataInfo()}</p>
  <div class="ddrop"><button class="btn pri" data-e="bkfile">Скачать файл</button><label class="btn">Выбрать файл<input type="file" id="bkin" accept=".json,application/json,text/plain" hidden></label><button class="btn" data-e="bkcopy">Скопировать текстом</button></div>
  <textarea class="in" id="bktext" rows="3" placeholder="Или вставьте сюда скопированный текст" style="margin-top:8px"></textarea><div class="acts" style="margin-top:8px"><button class="btn" data-e="bkpaste">Загрузить из текста</button></div><div id="bkbox"></div>
  <p class="hint">Перенос из Claude: в планнере в Claude откройте Настройки → «Перенос в приложение на GitHub», затем загрузите файл или текст здесь.</p></div>
@@ -56,9 +60,18 @@ const idbAll=st=>getDB().then(d=>new Promise((res,rej)=>{const m=new Map(),q=d.t
 col={doc:id=>({set:d=>idbPut('items',id,d),delete:()=>idbDel('items',id)})};
 A={upload:async blob=>{const id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);await idbPut('photos',id,blob);URLS.set(id,URL.createObjectURL(blob));return {id}},
    delete:async id=>{const u=URLS.get(id);if(u)URL.revokeObjectURL(u);URLS.delete(id);await idbDel('photos',id)}};
+function freeIds(){return (S.items.get('settings')?.free||[]).filter(id=>URLS.has(id))}
+function freeHtml(ds){const L=freeIds();if(L.length){const n=Math.round(pd(ds)/864e5),id=L[((n%L.length)+L.length)%L.length];return `<div class="freeimg" role="img" aria-label="Картинка свободного дня" style="background-image:url('${URLS.get(id)}')"></div>`}
+ return `<div class="freeimg drawn" role="img" aria-label="Свободный день">${FLW('#f2d062','f1')}${FLW('#fff','f2')}${FLW('#b8a6ea','f3')}${SPK('s1')}${SPK('s2')}</div>`}
+function freeList(){return freeIds().map(id=>`<figure style="background-image:url('${URLS.get(id)}')"><button type="button" data-fr="${id}" aria-label="Убрать картинку">×</button></figure>`).join('')}
+function setFree(L){const st=S.items.get('settings')||{type:'settings'};save('settings',{...st,type:'settings',free:L,updated:Date.now()},true);if($('#frl')){const sh=$('#ov .sheet'),y=sh?sh.scrollTop:0;openSettings();const s2=$('#ov .sheet');if(s2)s2.scrollTop=y}render()}
+async function addFree(files){let L=freeIds();const room=10-L.length;if(files.length>room)note(`Поместится ещё ${room}, лишние не добавлены.`);
+ for(const f of files.slice(0,room)){try{const r=await A.upload(await shrink(f));L=[...L,r.id]}catch(e){note('Картинка не добавилась.')}}setFree(L)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-fr]');if(!b)return;e.stopPropagation();const id=b.dataset.fr;setFree(freeIds().filter(x=>x!==id));A.delete(id).catch(()=>{})},true);
+document.addEventListener('change',e=>{if(e.target.id==='freein'){const fs=[...e.target.files];e.target.value='';if(fs.length)addFree(fs)}});
 /* ---------- backup ---------- */
 let inst=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();inst=e});
-function dataInfo(){const n=[...S.items.values()].filter(x=>x.type!=='settings').length,np=URLS.size,lb=S.items.get('settings')?.lastBackup;return `На этом устройстве ${n} ${pl(n,['запись','записи','записей'])} и ${np} фото.${lb?' Последняя копия: '+fs(lb)+'.':' Копию ещё не делали.'}`}
+function dataInfo(){const n=[...S.items.values()].filter(x=>x.type!=='settings').length,np=URLS.size-freeIds().length,lb=S.items.get('settings')?.lastBackup;return `На этом устройстве ${n} ${pl(n,['запись','записи','записей'])} и ${np} фото.${lb?' Последняя копия: '+fs(lb)+'.':' Копию ещё не делали.'}`}
 function backupDue(){const lb=S.items.get('settings')?.lastBackup,n=[...S.items.values()].filter(x=>x.type!=='settings').length;const due=n>0&&(!lb||(pd(today())-pd(lb))/864e5>14);$('#setb').classList.toggle('due',due);$('#setb').title=due?'Давно не было резервной копии':''}
 function markBackup(){const st=S.items.get('settings')||{type:'settings'};save('settings',{...st,type:'settings',lastBackup:today()},true);const d=$('#dinfo');if(d)d.textContent=dataInfo();backupDue()}
 const b2d=bl=>new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=rej;fr.readAsDataURL(bl)});
@@ -75,7 +88,7 @@ async function bkImport(txt){
  for(const [k,v] of Object.entries(o.photos||{})){if(!okId(k)||URLS.has(k)||typeof v!=='string'||!v.startsWith('data:image/'))continue;try{const bl=await (await fetch(v)).blob();await idbPut('photos',k,bl);URLS.set(k,URL.createObjectURL(bl));np++}catch(e){}}
  for(const [id,x] of Object.entries(o.items)){
   if(!okId(id)||!x||typeof x!=='object')continue;
-  if(id==='settings'){const st=S.items.get('settings')||{};save('settings',{...x,...st,type:'settings'},true);continue}
+  if(id==='settings'){const st=S.items.get('settings')||{};save('settings',{...x,...st,type:'settings',free:[...new Set([...(st.free||[]),...(Array.isArray(x.free)?x.free:[])])].filter(okId).slice(0,10)},true);continue}
   const cur=S.items.get(id);if(cur&&(cur.updated||0)>=(x.updated||0))continue;
   save(id,x,true);n++;
  }
