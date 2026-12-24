@@ -72,10 +72,13 @@ document.addEventListener('change',e=>{if(e.target.id==='freein'){const fs=[...e
 /* ---------- backup ---------- */
 let inst=null;
 const noInst=()=>{try{return localStorage.getItem('life.noInstall')==='1'}catch(e){return false}};
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();inst=e;if(noInst()||$('#instbar'))return;
- const d=document.createElement('div');d.id='instbar';d.className='toast';d.innerHTML='<div>Поставьте планнер на главный экран: он будет открываться как приложение, даже без интернета.</div><button class="btn pri" id="ib-y">Установить</button><button id="ib-n">Не сейчас</button>';$('#toasts').append(d);
- $('#ib-y').onclick=async()=>{d.remove();if(!inst)return;inst.prompt();try{await inst.userChoice}catch(e){}inst=null};
- $('#ib-n').onclick=()=>{d.remove();try{localStorage.setItem('life.noInstall','1')}catch(e){}}});
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+function instBar(txt,btn){if(standalone||noInst())return;$('#instbar')?.remove();
+ const d=document.createElement('div');d.id='instbar';d.className='toast';d.innerHTML=`<div></div>${btn?'<button class="btn pri" id="ib-y">Установить</button>':''}<button id="ib-n">Понятно</button>`;d.querySelector('div').textContent=txt;$('#toasts').append(d);
+ if(btn)$('#ib-y').onclick=async()=>{d.remove();if(!inst)return;inst.prompt();try{await inst.userChoice}catch(e){}inst=null};
+ $('#ib-n').onclick=()=>{d.remove();try{localStorage.setItem('life.noInstall','1')}catch(e){}}}
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();inst=e;instBar('Поставьте планнер на главный экран: он будет открываться как приложение, даже без интернета.',true)});
+setTimeout(()=>{if(!inst&&!$('#instbar')){const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);instBar(ios?'Чтобы планнер открывался как приложение: в Safari нажмите «Поделиться», затем «На экран „Домой“».':'Чтобы планнер открывался как приложение: откройте меню браузера ⋮ и выберите «Установить приложение». Если там только «Добавить на главный экран», сначала удалите старый значок планнера.',false)}},5000);
 addEventListener('appinstalled',()=>{$('#instbar')?.remove();inst=null});
 function dataInfo(){const n=[...S.items.values()].filter(x=>x.type!=='settings').length,np=URLS.size-freeIds().length,lb=S.items.get('settings')?.lastBackup;return `На этом устройстве ${n} ${pl(n,['запись','записи','записей'])} и ${np} фото.${lb?' Последняя копия: '+fs(lb)+'.':' Копию ещё не делали.'}`}
 function backupDue(){const lb=S.items.get('settings')?.lastBackup,n=[...S.items.values()].filter(x=>x.type!=='settings').length;const due=n>0&&(!lb||(pd(today())-pd(lb))/864e5>14);$('#setb').classList.toggle('due',due);$('#setb').title=due?'Давно не было резервной копии':''}
@@ -137,6 +140,9 @@ self.addEventListener('fetch',e=>{
   if(!same&&!font)return;
   e.respondWith(caches.open(V).then(async c=>{
     const key=req.mode==='navigate'?'index.html':req;
+    if(req.mode==='navigate'||(same&&/\/(index\.html)?$|\.webmanifest$/.test(url.pathname))){
+      try{const res=await fetch(req,{cache:'no-store'});if(res&&res.ok)c.put(key,res.clone());return res}catch(e){return (await c.match(key,{ignoreSearch:true}))||new Response('',{status:504})}
+    }
     const hit=await c.match(key,{ignoreSearch:same});
     const net=fetch(req).then(res=>{if(res&&(res.ok||res.type==='opaque'))c.put(key,res.clone());return res}).catch(()=>null);
     if(hit){e.waitUntil(net);return hit}
